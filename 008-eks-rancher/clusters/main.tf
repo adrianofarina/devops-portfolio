@@ -84,3 +84,10 @@ resource "aws_ssm_parameter" "rancher_password" {
   type        = "SecureString"
   value       = var.rancher_bootstrap_password
 }
+
+resource "aws_ssm_parameter" "rancher_alb_ca_cert" {
+  name        = "/devops-portfolio/${var.environment}/rancher/alb-ca-cert"
+  description = "Root CA certificate (PEM) trusted for the Rancher ALB TLS endpoint"
+  type        = "String"
+  value       = module.rancher.alb_ca_cert_pem
+}

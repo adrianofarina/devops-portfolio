@@ -22,3 +22,8 @@ variable "rancher_password_ssm_param" {
   description = "SSM Parameter Store name holding the Rancher admin password"
   type        = string
 }
+
+variable "rancher_ca_cert_ssm_param" {
+  description = "SSM Parameter Store name holding the Rancher ALB Root CA certificate (PEM)"
+  type        = string
+}

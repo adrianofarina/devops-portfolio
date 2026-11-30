@@ -33,6 +33,11 @@ output "rancher_password_ssm_param" {
   value       = aws_ssm_parameter.rancher_password.name
 }
 
+output "rancher_alb_ca_cert_ssm_param" {
+  description = "SSM Parameter storing the Rancher ALB Root CA certificate"
+  value       = aws_ssm_parameter.rancher_alb_ca_cert.name
+}
+
 output "kubeconfig_commands" {
   description = "Commands to update local kubeconfig for both clusters"
   value = {

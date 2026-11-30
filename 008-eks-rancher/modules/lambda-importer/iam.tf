@@ -36,6 +36,7 @@ data "aws_iam_policy_document" "importer_permissions" {
     resources = [
       "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${var.rancher_url_ssm_param}",
       "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${var.rancher_password_ssm_param}",
+      "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${var.rancher_ca_cert_ssm_param}",
     ]
   }
 

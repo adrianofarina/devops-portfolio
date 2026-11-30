@@ -27,6 +27,7 @@ module "lambda_importer" {
   workload_cluster_name      = "workload-eks"
   rancher_url_ssm_param      = "/devops-portfolio/dev/rancher/url"
   rancher_password_ssm_param = "/devops-portfolio/dev/rancher/bootstrap-password"
+  rancher_ca_cert_ssm_param  = "/devops-portfolio/dev/rancher/alb-ca-cert"
 }
 ```
 
@@ -39,6 +40,7 @@ module "lambda_importer" {
 | `workload_cluster_name` | Name of the target EKS Auto Mode workload cluster to import | `string` | n/a | yes |
 | `rancher_url_ssm_param` | SSM Parameter Store name holding the Rancher HTTPS URL | `string` | n/a | yes |
 | `rancher_password_ssm_param` | SSM Parameter Store name holding the Rancher admin password | `string` | n/a | yes |
+| `rancher_ca_cert_ssm_param` | SSM Parameter Store name holding the Rancher ALB Root CA certificate (PEM) | `string` | n/a | yes |
 
 ## Outputs
 

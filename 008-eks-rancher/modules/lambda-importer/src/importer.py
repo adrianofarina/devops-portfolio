@@ -3,6 +3,7 @@ import json
 import os
 import ssl
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -50,21 +51,28 @@ def rancher_login(rancher_url, password, ssl_ctx):
 
 
 def ensure_rancher_settings(rancher_url, token, ssl_ctx):
-    """Make sure Rancher server-url matches the live ALB endpoint."""
+    """Align Rancher server-url and enforce strict agent TLS mode (CA comes from tls-ca secret)."""
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
-    try:
-        http_request(
-            f"{rancher_url}/v3/settings/server-url",
-            method="PUT",
-            headers=headers,
-            data=json.dumps({"value": rancher_url}).encode("utf-8"),
-            ssl_ctx=ssl_ctx,
-        )
-    except urllib.error.HTTPError as err:
-        print(f"Warning updating server-url setting: {err.code}")
+    settings = [
+        ("server-url", rancher_url),
+        ("agent-tls-mode", "strict"),
+    ]
+    for setting, val in settings:
+        try:
+            http_request(
+                f"{rancher_url}/v3/settings/{setting}",
+                method="PUT",
+                headers=headers,
+                data=json.dumps({"value": val}).encode("utf-8"),
+                ssl_ctx=ssl_ctx,
+            )
+        except urllib.error.HTTPError as err:
+            err_body = err.read().decode("utf-8", errors="replace")
+            print(f"Error updating {setting} setting ({err.code}): {err_body}")
+            raise
 
 
 def get_or_create_cluster(rancher_url, token, cluster_name, ssl_ctx):
@@ -97,17 +105,59 @@ def get_import_manifest(rancher_url, token, cluster_id, ssl_ctx):
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
-    payload = json.dumps(
-        {"type": "clusterRegistrationToken", "clusterId": cluster_id}
-    ).encode("utf-8")
-    _, resp_body = http_request(
-        f"{rancher_url}/v3/clusterregistrationtokens",
-        method="POST",
-        headers=headers,
-        data=payload,
-        ssl_ctx=ssl_ctx,
-    )
-    manifest_url = json.loads(resp_body)["manifestUrl"]
+    tokens_url = f"{rancher_url}/v3/clusters/{cluster_id}/clusterregistrationtokens"
+
+    def fetch_existing_manifest_url():
+        try:
+            _, list_body = http_request(tokens_url, headers=headers, ssl_ctx=ssl_ctx)
+            for item in json.loads(list_body).get("data", []):
+                if item.get("manifestUrl"):
+                    return item["manifestUrl"]
+                if item.get("token"):
+                    return f"{rancher_url}/v3/import/{item['token']}_{cluster_id}.yaml"
+        except urllib.error.HTTPError as err:
+            if err.code != 404:
+                raise
+        return None
+
+    manifest_url = fetch_existing_manifest_url()
+
+    if not manifest_url:
+        payload = json.dumps(
+            {"type": "clusterRegistrationToken", "clusterId": cluster_id}
+        ).encode("utf-8")
+
+        for attempt in range(5):
+            try:
+                _, resp_body = http_request(
+                    tokens_url,
+                    method="POST",
+                    headers=headers,
+                    data=payload,
+                    ssl_ctx=ssl_ctx,
+                )
+                created = json.loads(resp_body)
+                if created.get("manifestUrl"):
+                    manifest_url = created["manifestUrl"]
+                elif created.get("token"):
+                    manifest_url = f"{rancher_url}/v3/import/{created['token']}_{cluster_id}.yaml"
+                break
+            except urllib.error.HTTPError as err:
+                if err.code == 404 and attempt < 4:
+                    time.sleep(2)
+                else:
+                    raise
+
+    # Wait briefly if manifestUrl needs a moment to populate after cluster creation
+    for _ in range(5):
+        if manifest_url:
+            break
+        time.sleep(2)
+        manifest_url = fetch_existing_manifest_url()
+
+    if not manifest_url:
+        raise RuntimeError(f"Could not retrieve Rancher manifestUrl for cluster {cluster_id}")
+
     _, manifest_yaml = http_request(manifest_url, headers=headers, ssl_ctx=ssl_ctx)
     return manifest_yaml
 
@@ -212,13 +262,15 @@ def lambda_handler(event, context):
     cluster_name = os.environ["WORKLOAD_CLUSTER_NAME"]
     rancher_url_param = os.environ["RANCHER_URL_PARAM"]
     rancher_pass_param = os.environ["RANCHER_PASS_PARAM"]
+    rancher_ca_cert_param = os.environ["RANCHER_CA_CERT_PARAM"]
 
     ssm = boto3.client("ssm", region_name=region)
     rancher_url = get_ssm_param(ssm, rancher_url_param).rstrip("/")
     rancher_password = get_ssm_param(ssm, rancher_pass_param)
+    alb_ca_cert_pem = get_ssm_param(ssm, rancher_ca_cert_param)
 
-    # Rancher uses a self-signed TLS cert on the ALB in this lab
-    rancher_ssl = ssl._create_unverified_context()
+    # Verify the Rancher ALB endpoint against our Root CA from SSM
+    rancher_ssl = ssl.create_default_context(cadata=alb_ca_cert_pem)
 
     token = rancher_login(rancher_url, rancher_password, rancher_ssl)
     ensure_rancher_settings(rancher_url, token, rancher_ssl)

@@ -13,4 +13,5 @@ module "lambda_importer" {
   workload_cluster_name      = data.aws_eks_cluster.workload.name
   rancher_url_ssm_param      = "/devops-portfolio/${var.environment}/rancher/url"
   rancher_password_ssm_param = "/devops-portfolio/${var.environment}/rancher/bootstrap-password"
+  rancher_ca_cert_ssm_param  = "/devops-portfolio/${var.environment}/rancher/alb-ca-cert"
 }

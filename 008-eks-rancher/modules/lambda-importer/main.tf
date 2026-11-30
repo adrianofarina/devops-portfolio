@@ -43,6 +43,7 @@ resource "aws_lambda_function" "this" {
       WORKLOAD_CLUSTER_NAME = var.workload_cluster_name
       RANCHER_URL_PARAM     = var.rancher_url_ssm_param
       RANCHER_PASS_PARAM    = var.rancher_password_ssm_param
+      RANCHER_CA_CERT_PARAM = var.rancher_ca_cert_ssm_param
     }
   }
 

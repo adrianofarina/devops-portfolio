@@ -34,13 +34,31 @@ resource "helm_release" "cert_manager" {
   ]
 }
 
+# Namespace & Private CA Secret for Rancher external TLS trust
+resource "kubernetes_namespace_v1" "cattle_system" {
+  metadata {
+    name = "cattle-system"
+  }
+}
+
+resource "kubernetes_secret_v1" "tls_ca" {
+  metadata {
+    name      = "tls-ca"
+    namespace = kubernetes_namespace_v1.cattle_system.metadata[0].name
+  }
+
+  data = {
+    "cacerts.pem" = tls_self_signed_cert.ca.cert_pem
+  }
+}
+
 # Rancher Manager
 resource "helm_release" "rancher" {
   name             = "rancher"
   repository       = "https://releases.rancher.com/server-charts/latest"
   chart            = "rancher"
-  namespace        = "cattle-system"
-  create_namespace = true
+  namespace        = kubernetes_namespace_v1.cattle_system.metadata[0].name
+  create_namespace = false
   wait             = true
   timeout          = 600
 
@@ -53,10 +71,14 @@ resource "helm_release" "rancher" {
       name  = "replicas"
       value = tostring(var.rancher_replicas)
     },
-    # Use cert-manager to generate internal Rancher self-signed TLS
+    # Offload external TLS to the AWS ALB while trusting our local Root CA from tls-ca
     {
       name  = "tls"
-      value = "rancher"
+      value = "external"
+    },
+    {
+      name  = "privateCA"
+      value = "true"
     },
     # Disable chart default ingress so we control the AWS ALB Ingress directly
     {
@@ -88,23 +110,24 @@ resource "helm_release" "rancher" {
   depends_on = [
     helm_release.cert_manager,
     helm_release.alb_ingress_class,
+    kubernetes_secret_v1.tls_ca,
   ]
 }
 
-# AWS Application Load Balancer Ingress for Rancher (HTTPS :443)
+# AWS Application Load Balancer Ingress for Rancher (HTTPS :443 -> HTTP :80)
 resource "kubernetes_ingress_v1" "rancher" {
   wait_for_load_balancer = true
 
   metadata {
     name      = "rancher-alb-ingress"
-    namespace = "cattle-system"
+    namespace = kubernetes_namespace_v1.cattle_system.metadata[0].name
 
     annotations = {
       "alb.ingress.kubernetes.io/scheme"           = "internet-facing"
       "alb.ingress.kubernetes.io/target-type"      = "ip"
       "alb.ingress.kubernetes.io/listen-ports"     = jsonencode([{ HTTPS = 443 }])
       "alb.ingress.kubernetes.io/certificate-arn"  = aws_acm_certificate.this.arn
-      "alb.ingress.kubernetes.io/backend-protocol" = "HTTPS"
+      "alb.ingress.kubernetes.io/backend-protocol" = "HTTP"
       "alb.ingress.kubernetes.io/healthcheck-path" = "/healthz"
       "alb.ingress.kubernetes.io/success-codes"    = "200,302"
     }
@@ -124,7 +147,7 @@ resource "kubernetes_ingress_v1" "rancher" {
             service {
               name = "rancher"
               port {
-                number = 443
+                number = 80
               }
             }
           }

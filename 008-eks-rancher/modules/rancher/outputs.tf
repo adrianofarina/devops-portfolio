@@ -9,6 +9,11 @@ output "rancher_url" {
 }
 
 output "acm_certificate_arn" {
-  description = "ARN of the self-signed certificate imported into AWS ACM"
+  description = "ARN of the leaf certificate imported into AWS ACM"
   value       = aws_acm_certificate.this.arn
+}
+
+output "alb_ca_cert_pem" {
+  description = "PEM-encoded Root CA certificate that signs the Rancher ALB certificate"
+  value       = tls_self_signed_cert.ca.cert_pem
 }

@@ -4,7 +4,7 @@
 
 This module deploys the Rancher Manager control plane onto the management EKS Auto Mode cluster. It handles everything needed to expose Rancher over HTTPS without buying a custom domain:
 
-1. Generates a wildcard self-signed certificate (`*.<region>.elb.amazonaws.com`) and imports it into AWS Certificate Manager (ACM).
+1. Generates a local Root CA and a signed wildcard leaf certificate (`*.<region>.elb.amazonaws.com`), then imports the chain into AWS Certificate Manager (ACM).
 2. Deploys the native EKS Auto Mode `IngressClass` (`alb`) via a lightweight local Helm chart.
 3. Installs `cert-manager` via Helm for internal cluster TLS signing.
 4. Installs `rancher` via Helm with explicit CPU/memory requests so EKS Auto Mode provisions the required node capacity.
@@ -52,7 +52,8 @@ module "rancher" {
 | :--- | :--- |
 | `rancher_alb_hostname` | Public DNS hostname of the AWS Application Load Balancer for Rancher |
 | `rancher_url` | HTTPS URL to access Rancher Manager UI and REST API |
-| `acm_certificate_arn` | ARN of the self-signed certificate imported into AWS ACM |
+| `acm_certificate_arn` | ARN of the leaf certificate imported into AWS ACM |
+| `alb_ca_cert_pem` | PEM-encoded Root CA certificate that signs the Rancher ALB certificate |
 
 ## References
 
